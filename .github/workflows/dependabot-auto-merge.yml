@@ -1,0 +1,52 @@
+# Merges Dependabot updates once every required check has passed. Runs daily
+# from main and never checks out a pull request.
+#
+# A merge made with the workflow token does not start CI on main, so the next
+# run starts it for a main that has not been tested yet.
+name: Dependabot auto-merge
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: dependabot-auto-merge
+
+jobs:
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Queue updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Without the required checks, --auto would merge untested updates.
+          gh api "repos/$GH_REPO/rules/branches/main" --jq \
+            '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id == 15368) | .context] | contains(["Build and test APK", "Go tests"])' | grep -qx true ||
+            { echo "::error::main no longer requires CI; not merging anything"; exit 1; }
+          gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+            '.[] | select(.user.login == "dependabot[bot]" and .draft == false and .head.repo.full_name == .base.repo.full_name) | "\(.number) \(.head.sha)"' |
+          while read -r number sha; do
+            gh pr merge "$number" --auto --merge --match-head-commit "$sha" ||
+              echo "::warning::Could not queue #$number"
+          done
+
+      - name: Test main if CI has not
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/android.yml/runs?head_sha=$sha" --jq '[.workflow_runs[] | select(.event != "pull_request")] | length')
+          if [[ "$runs" == 0 ]]; then
+            gh workflow run android.yml --ref main
+          fi

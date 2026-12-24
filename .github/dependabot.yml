@@ -9,6 +9,10 @@ updates:
       - "/.github/actions/setup-build"
     schedule:
       interval: "weekly"
+    # Merges are automatic, so give a bad release time to be noticed and pulled.
+    # Security updates do not wait.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ".github:"
     groups:
@@ -19,6 +23,10 @@ updates:
     directory: "/android"
     schedule:
       interval: "weekly"
+    # Merges are automatic, so give a bad release time to be noticed and pulled.
+    # Security updates do not wait.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "android:"
     open-pull-requests-limit: 10
