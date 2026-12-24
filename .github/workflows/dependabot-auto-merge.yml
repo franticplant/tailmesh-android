@@ -37,8 +37,13 @@ jobs:
           gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
             '.[] | select(.user.login == "dependabot[bot]" and .draft == false and .head.repo.full_name == .base.repo.full_name) | "\(.number) \(.head.sha)"' |
           while read -r number sha; do
-            gh pr merge "$number" --auto --merge --match-head-commit "$sha" ||
-              echo "::warning::Could not queue #$number"
+            # Right after another merge GitHub refuses with "Base branch was
+            # modified", so try again.
+            for attempt in 1 2 3; do
+              gh pr merge "$number" --auto --merge --match-head-commit "$sha" && break
+              [[ "$attempt" == 3 ]] && echo "::warning::Could not queue #$number"
+              sleep 15
+            done
           done
 
       - name: Test main if CI has not
