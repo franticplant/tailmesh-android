@@ -3,7 +3,6 @@
 package com.tailscale.ipn.ui.view
 
 import android.content.Intent
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Debug
 import androidx.compose.foundation.Image
@@ -22,36 +21,43 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
-import com.patrykandpatrick.vico.compose.axis.axisGuidelineComponent
-import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
-import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
-import com.patrykandpatrick.vico.compose.chart.Chart
-import com.patrykandpatrick.vico.compose.chart.column.columnChart
-import com.patrykandpatrick.vico.compose.chart.line.lineChart
-import com.patrykandpatrick.vico.compose.chart.scroll.rememberChartScrollSpec
-import com.patrykandpatrick.vico.compose.component.lineComponent
-import com.patrykandpatrick.vico.compose.component.marker.markerComponent
-import com.patrykandpatrick.vico.compose.component.shape.shader.verticalGradient
-import com.patrykandpatrick.vico.compose.component.shapeComponent
-import com.patrykandpatrick.vico.compose.component.textComponent
-import com.patrykandpatrick.vico.compose.dimensions.dimensionsOf
-import com.patrykandpatrick.vico.compose.m3.style.m3ChartStyle
-import com.patrykandpatrick.vico.compose.style.ProvideChartStyle
-import com.patrykandpatrick.vico.compose.style.currentChartStyle
-import com.patrykandpatrick.vico.core.axis.AxisItemPlacer
-import com.patrykandpatrick.vico.core.chart.copy
-import com.patrykandpatrick.vico.core.component.shape.Shapes
-import com.patrykandpatrick.vico.core.entry.FloatEntry
-import com.patrykandpatrick.vico.core.entry.entryModelOf
-import com.patrykandpatrick.vico.core.marker.MarkerLabelFormatter
-import com.patrykandpatrick.vico.core.scroll.InitialScroll
+import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.Scroll
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModel
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.data.ColumnCartesianLayerModel
+import com.patrykandpatrick.vico.compose.cartesian.data.LineCartesianLayerModel
+import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.marker.ColumnCartesianLayerMarkerTarget
+import com.patrykandpatrick.vico.compose.cartesian.marker.DefaultCartesianMarker
+import com.patrykandpatrick.vico.compose.cartesian.marker.LineCartesianLayerMarkerTarget
+import com.patrykandpatrick.vico.compose.cartesian.marker.rememberDefaultCartesianMarker
+import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.common.Fill
+import com.patrykandpatrick.vico.compose.common.Insets
+import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
+import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
+import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
+import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
+import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
 import com.tailscale.ipn.App
 import com.tailscale.ipn.MultiProxySessionCoordinator
 import com.tailscale.ipn.PerfCounters
@@ -624,8 +630,8 @@ private fun <T> deltaSeries(
 }
 
 /** [points] as the (entries, timestamps) pair [InteractiveLineChart] wants. */
-private fun chartSeries(points: List<Pair<Long, Float>>): Pair<List<FloatEntry>, List<Long>> =
-    points.mapIndexed { i, (_, v) -> FloatEntry(i.toFloat(), v) } to points.map { it.first }
+private fun chartSeries(points: List<Pair<Long, Float>>): Pair<List<Float>, List<Long>> =
+    points.map { it.second } to points.map { it.first }
 
 /**
  * "current: X · peak: Y" above a chart, so its two most-asked-about numbers are readable without
@@ -633,10 +639,10 @@ private fun chartSeries(points: List<Pair<Long, Float>>): Pair<List<FloatEntry>,
  * to every graph in this screen at once, rather than to one section at a time.
  */
 @Composable
-private fun ChartSummaryLine(entries: List<FloatEntry>, formatValue: (Float) -> String) {
+private fun ChartSummaryLine(entries: List<Float>, formatValue: (Float) -> String) {
   if (entries.isEmpty()) return
-  val current = entries.last().y
-  val peak = entries.maxOf { it.y }
+  val current = entries.last()
+  val peak = entries.max()
   Text(
       "current: ${formatValue(current)}  ·  peak: ${formatValue(peak)}",
       style = MaterialTheme.typography.bodySmall,
@@ -658,7 +664,7 @@ private fun ChartSummaryLine(entries: List<FloatEntry>, formatValue: (Float) -> 
  */
 @Composable
 private fun InteractiveLineChart(
-    entries: List<FloatEntry>,
+    entries: List<Float>,
     timestamps: List<Long>,
     color: Color,
     modifier: Modifier = Modifier,
@@ -671,13 +677,13 @@ private fun InteractiveLineChart(
     // stops implying an interpolation that never happened. Continuously-varying metrics (CPU%,
     // instantaneous gauges) should stay lines.
     asRate: Boolean = false,
-    // Identifies which time range/data window this chart is showing. rememberChartScrollSpec's
+    // Identifies which time range/data window this chart is showing. rememberVicoScrollState's
     // own remember has no keys of its own, so without this the scroll x-offset from whatever
     // range was selected before survives untouched across a range switch - it's a raw pixel/index
     // offset into the old (differently-sized) content, so against the new content it either points
     // nowhere near the right edge or gets clamped to the start, which is what reads as the chart
     // "jumping left" instead of staying scrolled to the newest sample. Keying the scroll spec's
-    // remember on this forces it to reinitialize to InitialScroll.End whenever the range changes.
+    // remember on this forces it to reinitialize to Scroll.Absolute.End whenever the range changes.
     resetKey: Any? = Unit,
 ) {
   if (entries.size < 2) {
@@ -694,88 +700,118 @@ private fun InteractiveLineChart(
     }
     return
   }
-  val model = entryModelOf(entries)
-  ProvideChartStyle(chartStyle = m3ChartStyle()) {
-    val defaultLines = currentChartStyle.lineChart.lines
-    val gradient =
-        remember(color) {
-          verticalGradient(arrayOf(color.copy(alpha = 0.35f), color.copy(alpha = 0f)))
-        }
-    val chartLines =
-        remember(color, defaultLines) {
-          listOf(
-              defaultLines
-                  .first()
-                  .copy(
-                      lineColor = color.toArgb(),
-                      lineThicknessDp = 2.5f,
-                      lineBackgroundShader = gradient,
-                  ))
-        }
-    val labelComponent =
-        textComponent(
-            color = Color.White,
-            background = shapeComponent(shape = Shapes.pillShape, color = color),
-            padding = dimensionsOf(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 4.dp),
-            typeface = Typeface.MONOSPACE,
-        )
-    val indicator = shapeComponent(shape = CircleShape, color = color)
-    val guideline = lineComponent(color = color.copy(alpha = 0.3f), thickness = 1.dp)
-    val formatter =
-        remember(formatValue) {
-          MarkerLabelFormatter { markedEntries, _ ->
-            markedEntries.joinToString { formatValue(it.entry.y) }
-          }
-        }
-    val markerComp =
-        markerComponent(label = labelComponent, indicator = indicator, guideline = guideline)
-            .apply { labelFormatter = formatter }
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val scrollSpec =
-        key(resetKey) {
-          rememberChartScrollSpec<com.patrykandpatrick.vico.core.entry.ChartEntryModel>(
-              isScrollEnabled = true,
-              initialScroll = InitialScroll.End,
+  // x is the index into entries, which is also how the bottom axis looks up timestamps.
+  val model =
+      remember(entries, asRate) {
+        CartesianChartModel(
+            if (asRate) ColumnCartesianLayerModel.build { series(entries) }
+            else LineCartesianLayerModel.build { series(entries) })
+      }
+  ProvideVicoTheme(rememberM3VicoTheme()) {
+    val layer =
+        if (asRate) {
+          rememberColumnCartesianLayer(
+              ColumnCartesianLayer.ColumnProvider.series(
+                  rememberLineComponent(
+                      fill = Fill(color), thickness = 6.dp, shape = RoundedCornerShape(40))),
+              groupSpacing = 32.dp,
           )
+        } else {
+          rememberLineCartesianLayer(
+              LineCartesianLayer.LineProvider.series(
+                  LineCartesianLayer.rememberLine(
+                      fill = LineCartesianLayer.LineFill.single(Fill(color)),
+                      stroke = LineCartesianLayer.LineStroke.Continuous(thickness = 2.5.dp),
+                      areaFill =
+                          LineCartesianLayer.AreaFill.single(
+                              Fill(
+                                  Brush.verticalGradient(
+                                      listOf(color.copy(alpha = 0.35f), color.copy(alpha = 0f))))),
+                      interpolator = LineCartesianLayer.Interpolator.cubic(),
+                  )))
         }
-    val columns =
-        listOf(
-            lineComponent(
-                color = color,
-                thickness = 6.dp,
-                shape = Shapes.roundedCornerShape(40),
-            ))
-    Chart(
-        chart = if (asRate) columnChart(columns = columns) else lineChart(lines = chartLines),
+    val marker =
+        rememberDefaultCartesianMarker(
+            label =
+                rememberTextComponent(
+                    style =
+                        TextStyle(
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace),
+                    padding = Insets(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 4.dp),
+                    background = rememberShapeComponent(fill = Fill(color), shape = CircleShape),
+                ),
+            valueFormatter =
+                remember(formatValue) {
+                  DefaultCartesianMarker.ValueFormatter { _, targets ->
+                    targets
+                        .flatMap { target ->
+                          when (target) {
+                            is LineCartesianLayerMarkerTarget -> target.points.map { it.entry.y }
+                            is ColumnCartesianLayerMarkerTarget -> target.columns.map { it.entry.y }
+                            else -> emptyList()
+                          }
+                        }
+                        .joinToString { formatValue(it.toFloat()) }
+                  }
+                },
+            guideline =
+                rememberLineComponent(fill = Fill(color.copy(alpha = 0.3f)), thickness = 1.dp),
+        )
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val axisLabel =
+        rememberTextComponent(
+            style =
+                TextStyle(
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace))
+    val axisGuideline =
+        rememberAxisGuidelineComponent(fill = Fill(MaterialTheme.colorScheme.secondaryContainer))
+    val scrollState = key(resetKey) { rememberVicoScrollState(initialScroll = Scroll.Absolute.End) }
+    CartesianChartHost(
+        chart =
+            rememberCartesianChart(
+                layer,
+                startAxis =
+                    VerticalAxis.rememberStart(
+                        label = axisLabel,
+                        guideline = axisGuideline,
+                        valueFormatter =
+                            remember(formatValue) {
+                              CartesianValueFormatter { _, value, _ ->
+                                formatValue(value.toFloat())
+                              }
+                            },
+                        itemPlacer = remember { VerticalAxis.ItemPlacer.count({ 4 }) },
+                    ),
+                bottomAxis =
+                    HorizontalAxis.rememberBottom(
+                        label = axisLabel,
+                        guideline = axisGuideline,
+                        valueFormatter =
+                            remember(timestamps) {
+                              // Vico rejects blank labels, hence the dash for an x without a
+                              // timestamp.
+                              CartesianValueFormatter { _, value, _ ->
+                                timestamps.getOrNull(value.toInt())?.let {
+                                  timeFmt.format(Date(it))
+                                } ?: "–"
+                              }
+                            },
+                        itemPlacer =
+                            remember(entries.size) {
+                              HorizontalAxis.ItemPlacer.aligned(
+                                  spacing = { max(1, entries.size / 5) },
+                                  addExtremeLabelPadding = false)
+                            },
+                    ),
+                marker = marker,
+            ),
         model = model,
         modifier = modifier,
-        marker = markerComp,
-        chartScrollSpec = scrollSpec,
-        startAxis =
-            rememberStartAxis(
-                valueFormatter = { value, _ -> formatValue(value) },
-                itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 4) },
-                label =
-                    textComponent(
-                        color = MaterialTheme.colorScheme.secondary, typeface = Typeface.MONOSPACE),
-                guideline =
-                    axisGuidelineComponent(color = MaterialTheme.colorScheme.secondaryContainer),
-            ),
-        bottomAxis =
-            rememberBottomAxis(
-                itemPlacer =
-                    remember {
-                      AxisItemPlacer.Horizontal.default(spacing = max(1, entries.size / 5))
-                    },
-                label =
-                    textComponent(
-                        color = MaterialTheme.colorScheme.secondary, typeface = Typeface.MONOSPACE),
-                valueFormatter = { value, _ ->
-                  timestamps.getOrNull(value.toInt())?.let { timeFmt.format(Date(it)) } ?: ""
-                },
-                guideline =
-                    axisGuidelineComponent(color = MaterialTheme.colorScheme.secondaryContainer),
-            ),
+        scrollState = scrollState,
     )
   }
 }

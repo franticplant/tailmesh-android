@@ -22,6 +22,10 @@ updates:
     commit-message:
       prefix: "android:"
     open-pull-requests-limit: 10
+    ignore:
+      # Pinned to the release the tree is formatted with; see ktfmtCheck in
+      # android/build.gradle.
+      - dependency-name: "com.facebook:ktfmt"
     groups:
       androidx:
         patterns: ["androidx.*"]
