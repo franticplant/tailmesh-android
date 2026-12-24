@@ -6,6 +6,7 @@ package perfstats
 import (
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestCounter(t *testing.T) {
@@ -24,13 +25,18 @@ func TestSnapshot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads /proc")
 	}
-	// Burn a little CPU so it is not zero.
-	x := 0
-	for i := 0; i < 50_000_000; i++ {
-		x += i
-	}
-	_ = x
+	// Burn CPU until /proc shows some: it counts in 10 ms ticks, so a fixed
+	// amount of work can still read as zero on a fast machine.
 	s := Snapshot(3)
+	for deadline := time.Now().Add(10 * time.Second); s.UserCPU <= 0 && time.Now().Before(deadline); {
+		x := 0
+		for i := 0; i < 50_000_000; i++ {
+			x += i
+		}
+		_ = x
+		s = Snapshot(3)
+	}
+
 	if s.CPU <= 0 || s.UserCPU <= 0 {
 		t.Errorf("cpu = %v (user %v)", s.CPU, s.UserCPU)
 	}

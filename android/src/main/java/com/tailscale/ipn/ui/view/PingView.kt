@@ -4,7 +4,6 @@
 package com.tailscale.ipn.ui.view
 
 // TODO(angott): must mention usage of com.patrykandpatrick.vico library in LICENSES
-import android.graphics.Typeface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -30,29 +29,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.patrykandpatrick.vico.compose.axis.axisGuidelineComponent
-import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
-import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
-import com.patrykandpatrick.vico.compose.chart.Chart
-import com.patrykandpatrick.vico.compose.chart.line.lineChart
-import com.patrykandpatrick.vico.compose.component.shapeComponent
-import com.patrykandpatrick.vico.compose.component.textComponent
-import com.patrykandpatrick.vico.compose.dimensions.dimensionsOf
-import com.patrykandpatrick.vico.compose.m3.style.m3ChartStyle
-import com.patrykandpatrick.vico.compose.style.ProvideChartStyle
-import com.patrykandpatrick.vico.compose.style.currentChartStyle
-import com.patrykandpatrick.vico.core.axis.AxisItemPlacer
-import com.patrykandpatrick.vico.core.chart.copy
-import com.patrykandpatrick.vico.core.entry.FloatEntry
-import com.patrykandpatrick.vico.core.entry.entryModelOf
+import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.Zoom
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModel
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+import com.patrykandpatrick.vico.compose.cartesian.data.LineCartesianLayerModel
+import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
+import com.patrykandpatrick.vico.compose.common.Fill
+import com.patrykandpatrick.vico.compose.common.Insets
+import com.patrykandpatrick.vico.compose.common.ProvideVicoTheme
+import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
+import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
+import com.patrykandpatrick.vico.compose.m3.common.rememberM3VicoTheme
 import com.tailscale.ipn.R
 import com.tailscale.ipn.ui.model.Tailcfg
 import com.tailscale.ipn.ui.util.ConnectionMode
@@ -66,9 +73,6 @@ fun PingView(model: PingViewModel = viewModel()) {
   val peer: Tailcfg.Node? by model.peer.collectAsState()
   val lastLatencyValue: String by model.lastLatencyValue.collectAsState()
   val pingValues: List<Double> by model.latencyValues.collectAsState()
-  val chartEntryModel =
-      entryModelOf(
-          pingValues.withIndex().map { FloatEntry((it.index + 1).toFloat(), it.value.toFloat()) })
   val errorMessage: String? by model.errorMessage.collectAsState()
 
   Column(
@@ -116,50 +120,76 @@ fun PingView(model: PingViewModel = viewModel()) {
         }
 
         if (pingValues.isNotEmpty()) {
-          ProvideChartStyle(chartStyle = m3ChartStyle()) {
-            val defaultLines = currentChartStyle.lineChart.lines
-            val circlePoint =
-                shapeComponent(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.background,
-                    strokeColor = MaterialTheme.colorScheme.surfaceTint,
-                    strokeWidth = 2.dp)
-            Chart(
+          val chartModel =
+              remember(pingValues) {
+                CartesianChartModel(
+                    LineCartesianLayerModel.build {
+                      series(x = (1..pingValues.size).toList(), y = pingValues)
+                    })
+              }
+          ProvideVicoTheme(rememberM3VicoTheme()) {
+            val lineColor = MaterialTheme.colorScheme.primary
+            val axisLabelStyle =
+                TextStyle(
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace)
+            val axisGuideline =
+                rememberAxisGuidelineComponent(
+                    fill = Fill(MaterialTheme.colorScheme.secondaryContainer))
+            CartesianChartHost(
                 chart =
-                    lineChart(
-                        remember(defaultLines) {
-                          defaultLines.map { defaultLine ->
-                            defaultLine.copy(point = circlePoint, pointSizeDp = 10.0F)
-                          }
-                        },
-                        spacing = 0.dp,
-                    ),
-                model = chartEntryModel,
-                startAxis =
-                    rememberStartAxis(
-                        valueFormatter = { value, _ ->
-                          DecimalFormat("#;−#").format(value) + " ms"
-                        },
-                        itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 5) },
-                        label =
-                            textComponent(
-                                color = MaterialTheme.colorScheme.secondary,
-                                typeface = Typeface.MONOSPACE,
-                                padding = dimensionsOf(end = 8.dp)),
-                        guideline =
-                            axisGuidelineComponent(
-                                color = MaterialTheme.colorScheme.secondaryContainer)),
-                bottomAxis =
-                    rememberBottomAxis(
-                        itemPlacer = remember { AxisItemPlacer.Horizontal.default(spacing = 1) },
-                        label =
-                            textComponent(
-                                color = MaterialTheme.colorScheme.secondary,
-                                typeface = Typeface.MONOSPACE,
-                            ),
-                        guideline =
-                            axisGuidelineComponent(
-                                color = MaterialTheme.colorScheme.secondaryContainer)),
+                    rememberCartesianChart(
+                        rememberLineCartesianLayer(
+                            LineCartesianLayer.LineProvider.series(
+                                LineCartesianLayer.rememberLine(
+                                    fill = LineCartesianLayer.LineFill.single(Fill(lineColor)),
+                                    areaFill =
+                                        LineCartesianLayer.AreaFill.single(
+                                            Fill(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        lineColor.copy(alpha = 0.5f),
+                                                        lineColor.copy(alpha = 0f))))),
+                                    pointProvider =
+                                        LineCartesianLayer.PointProvider.single(
+                                            LineCartesianLayer.Point(
+                                                rememberShapeComponent(
+                                                    fill =
+                                                        Fill(MaterialTheme.colorScheme.background),
+                                                    shape = CircleShape,
+                                                    strokeFill =
+                                                        Fill(MaterialTheme.colorScheme.surfaceTint),
+                                                    strokeThickness = 2.dp),
+                                                size = 10.dp)),
+                                    interpolator = LineCartesianLayer.Interpolator.cubic()))),
+                        startAxis =
+                            VerticalAxis.rememberStart(
+                                label =
+                                    rememberTextComponent(
+                                        style = axisLabelStyle, padding = Insets(end = 8.dp)),
+                                guideline = axisGuideline,
+                                valueFormatter =
+                                    remember {
+                                      val format = DecimalFormat("#;−#")
+                                      CartesianValueFormatter { _, value, _ ->
+                                        format.format(value) + " ms"
+                                      }
+                                    },
+                                itemPlacer = remember { VerticalAxis.ItemPlacer.count({ 5 }) }),
+                        bottomAxis =
+                            HorizontalAxis.rememberBottom(
+                                label = rememberTextComponent(style = axisLabelStyle),
+                                guideline = axisGuideline,
+                                itemPlacer =
+                                    remember {
+                                      HorizontalAxis.ItemPlacer.aligned(
+                                          addExtremeLabelPadding = false)
+                                    })),
+                model = chartModel,
+                // Every ping stays in view: the chart fits its content instead of scrolling.
+                scrollState = rememberVicoScrollState(scrollEnabled = false),
+                zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content),
             )
           }
         } else {
